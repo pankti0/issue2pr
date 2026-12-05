@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Issue2PR — Gemini Agent Pipeline</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131926;
+      --surface-2: #1b2333;
+      --border: #263147;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #4f8cff;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    .container { max-width: 1320px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .title-group h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+    .title-group p { color: var(--muted); font-size: 0.9rem; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .actions { display: flex; gap: 10px; align-items: center; }
+    button, .btn-link {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: none;
+      transition: 0.15s ease;
+    }
+    button:hover, .btn-link:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover { filter: brightness(1.1); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Metrics Bar */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .metric-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .metric-value { font-size: 1.6rem; font-weight: 700; margin-top: 4px; }
+    .metric-value.green { color: var(--green); }
+    .metric-value.amber { color: var(--amber); }
+
+    /* Main Layout */
+    .grid {
+      display: grid;
+      grid-template-columns: 400px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .panel h2 { font-size: 1.05rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Issues List */
+    .issue-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .issue-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .issue-title { font-weight: 600; font-size: 0.92rem; }
+    .issue-title a { color: var(--text); text-decoration: none; }
+    .issue-title a:hover { color: var(--accent); text-decoration: underline; }
+    .issue-body { font-size: 0.8rem; color: var(--muted); margin: 6px 0 10px; }
+    .issue-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .labels { display: flex; gap: 6px; flex-wrap: wrap; }
+    .label {
+      font-size: 0.7rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(79, 140, 255, 0.15);
+      color: #8bb4ff;
+      border: 1px solid rgba(79, 140, 255, 0.3);
+    }
+
+    /* Run Cards */
+    .run-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .run-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .run-title { font-weight: 700; font-size: 0.98rem; }
+    .status-pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .status-running { background: rgba(79, 140, 255, 0.2); color: #8bb4ff; border: 1px solid var(--accent); }
+    .status-pr_opened { background: rgba(34, 197, 94, 0.18); color: var(--green); border: 1px solid var(--green); }
+    .status-escalated { background: rgba(245, 158, 11, 0.18); color: var(--amber); border: 1px solid var(--amber); }
+    .status-error { background: rgba(239, 68, 68, 0.18); color: var(--red); border: 1px solid var(--red); }
+
+    /* 4-Stage Stepper */
+    .stages {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 640px) { .stages { grid-template-columns: repeat(2, 1fr); } }
+    .stage {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.78rem;
+    }
+    .stage.running { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(79,140,255,0.4); }
+    .stage.passed { border-color: rgba(34, 197, 94, 0.5); }
+    .stage.failed { border-color: rgba(239, 68, 68, 0.6); }
+    .stage.skipped { opacity: 0.45; }
+    .stage-name { font-weight: 700; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.04em; display: flex; justify-content: space-between; }
+    .stage-summary { color: var(--muted); margin-top: 4px; font-size: 0.74rem; word-break: break-word; }
+
+    .callout {
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin-bottom: 10px;
+    }
+    .callout.pr { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.35); }
+    .callout.pr a { color: var(--green); font-weight: 700; }
+    .callout.escalate { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fcd34d; }
+
+    .run-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); margin-bottom: 8px; }
+    details { margin-top: 8px; }
+    summary { cursor: pointer; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    pre {
+      background: #080b11;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 0.75rem;
+      overflow-x: auto;
+      margin-top: 6px;
+      color: #cbd5e1;
+      max-height: 240px;
+    }
+    .empty { color: var(--muted); font-size: 0.88rem; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>Issue2PR — Trustworthy Gemini Agent Pipeline</h1>
+        <p>Triage &rarr; Implementer &rarr; Verifier (Tests + Lint + Guardrails + Judge) &rarr; PR or Escalation</p>
+      </div>
+      <div class="actions">
+        <span class="badge" id="repo-badge">Repo: loading...</span>
+        <a class="btn-link" href="/api/runs/export" target="_blank">Export JSON</a>
+        <button onclick="refreshAll()">Refresh</button>
+      </div>
+    </header>
+
+    <section class="metrics">
+      <div class="metric-card">
+        <div class="metric-label">Total Runs</div>
+        <div class="metric-value" id="m-total">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">PRs Opened</div>
+        <div class="metric-value green" id="m-prs">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Escalated (Safety)</div>
+        <div class="metric-value amber" id="m-esc">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Check Pass Rate</div>
+        <div class="metric-value" id="m-rate">0%</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Avg Time / Run</div>
+        <div class="metric-value" id="m-time">0s</div>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="panel">
+        <h2>Open GitHub Issues <button onclick="loadIssues()" style="padding:4px 10px;font-size:0.76rem;">Reload</button></h2>
+        <div id="issues-list"><div class="empty">Loading issues...</div></div>
+      </section>
+
+      <section class="panel">
+        <h2>Pipeline Runs</h2>
+        <div id="runs-list"><div class="empty">No runs yet. Click "Run Pipeline" on an issue to start.</div></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const STAGE_LABELS = {
+      triage: "1. Triage",
+      implementer: "2. Implementer",
+      verifier: "3. Verifier",
+      pr: "4. PR Agent"
+    };
+    const STAGE_ICONS = {
+      pending: "○",
+      running: "◉",
+      passed: "✓",
+      failed: "✕",
+      skipped: "–"
+    };
+
+    function escHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    async function loadIssues() {
+      const el = document.getElementById("issues-list");
+      try {
+        const res = await fetch("/api/issues");
+        const data = await res.json();
+        document.getElementById("repo-badge").textContent = `Repo: ${data.repo}`;
+        if (!res.ok) throw new Error(data.detail || "Failed to load issues");
+        if (!data.issues.length) {
+          el.innerHTML = `<div class="empty">No open issues in ${escHtml(data.repo)}.</div>`;
+          return;
+        }
+        el.innerHTML = data.issues.map(issue => `
+          <div class="issue-card">
+            <div class="issue-header">
+              <div class="issue-title">
+                <a href="${escHtml(issue.html_url)}" target="_blank">#${issue.number}: ${escHtml(issue.title)}</a>
+              </div>
+            </div>
+            <div class="issue-body">${escHtml((issue.body || "").slice(0, 140))}${issue.body && issue.body.length > 140 ? "..." : ""}</div>
+            <div class="issue-footer">
+              <div class="labels">
+                ${(issue.labels || []).map(l => `<span class="label">${escHtml(l)}</span>`).join("")}
+              </div>
+              <button class="primary" onclick="triggerRun(${issue.number}, this)">Run Pipeline</button>
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        el.innerHTML = `<div class="empty" style="color:var(--red);">Error: ${escHtml(err.message)}</div>`;
+      }
+    }
+
+    async function triggerRun(issueNumber, btn) {
+      btn.disabled = true;
+      btn.textContent = "Starting...";
+      try {
+        await fetch(`/api/run/${issueNumber}`, { method: "POST" });
+        await loadRuns();
+      } finally {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.textContent = "Run Pipeline";
+        }, 1200);
+      }
+    }
+
+    let pollTimer = null;
+
+    async function loadRuns() {
+      try {
+        const res = await fetch("/api/runs");
+        const data = await res.json();
+        const m = data.metrics;
+        document.getElementById("m-total").textContent = m.total_runs;
+        document.getElementById("m-prs").textContent = m.prs_opened;
+        document.getElementById("m-esc").textContent = m.escalated;
+        document.getElementById("m-rate").textContent = `${m.check_pass_rate}%`;
+        document.getElementById("m-time").textContent = `${m.avg_duration_sec}s`;
+
+        const el = document.getElementById("runs-list");
+        if (!data.runs.length) {
+          el.innerHTML = `<div class="empty">No runs yet. Click "Run Pipeline" on an issue to start.</div>`;
+          schedulePoll(false);
+          return;
+        }
+
+        const hasRunning = data.runs.some(r => r.status === "running");
+        el.innerHTML = data.runs.map(run => {
+          const stagesHtml = run.stages.map(st => `
+            <div class="stage ${st.status}">
+              <div class="stage-name">
+                <span>${STAGE_LABELS[st.name] || st.name}</span>
+                <span>${STAGE_ICONS[st.status] || ""}</span>
+              </div>
+              <div class="stage-summary">${escHtml(st.summary || st.status)}</div>
+            </div>
+          `).join("");
+
+          let callout = "";
+          if (run.pr_url) {
+            callout = `<div class="callout pr">PR Opened: <a href="${escHtml(run.pr_url)}" target="_blank">PR #${run.pr_number} &rarr; View on GitHub</a></div>`;
+          } else if (run.status === "escalated" || run.status === "error") {
+            callout = `<div class="callout escalate"><strong>${run.status === "escalated" ? "Escalated for Human Review" : "Error"}:</strong> ${escHtml(run.escalation_reason)}</div>`;
+          }
+
+          return `
+            <div class="run-card">
+              <div class="run-top">
+                <div class="run-title">#${run.issue_number}: ${escHtml(run.issue_title)} <span style="color:var(--muted);font-weight:400;font-size:0.8rem;">(${run.run_id})</span></div>
+                <span class="status-pill status-${run.status}">${run.status.replace("_", " ")}</span>
+              </div>
+              <div class="stages">${stagesHtml}</div>
+              ${callout}
+              <div class="run-meta">
+                <span>Trigger: ${run.trigger}</span>
+                <span>Attempts: ${run.attempts} (Retries: ${run.retries})</span>
+                <span>Duration: ${run.duration_sec}s</span>
+                <span>Tokens: ${run.tokens_used.toLocaleString()}</span>
+              </div>
+              <details>
+                <summary>Execution Log (${run.logs.length} lines)${run.diff_preview ? " &amp; Diff Preview" : ""}</summary>
+                <pre>${escHtml(run.logs.join("\n"))}</pre>
+                ${run.diff_preview ? `<pre>${escHtml(run.diff_preview)}</pre>` : ""}
+              </details>
+            </div>
+          `;
+        }).join("");
+
+        schedulePoll(hasRunning);
+      } catch (err) {
+        schedulePoll(false);
+      }
+    }
+
+    function schedulePoll(fast) {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = setTimeout(loadRuns, fast ? 1200 : 5000);
+    }
+
+    function refreshAll() {
+      loadIssues();
+      loadRuns();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
