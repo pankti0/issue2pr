@@ -14,8 +14,8 @@ class Settings:
     GITHUB_REPO: str = os.getenv("GITHUB_REPO", "pankti0/splitbill-demo")
     GITHUB_WEBHOOK_SECRET: str = os.getenv("GITHUB_WEBHOOK_SECRET", "")
 
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    GEMINI_JUDGE_MODEL: str = os.getenv("GEMINI_JUDGE_MODEL", "gemini-3.5-flash-lite")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
+    GEMINI_JUDGE_MODEL: str = os.getenv("GEMINI_JUDGE_MODEL", "gemini-4-hydrogen")
 
     # Guardrails
     ALLOWED_PATH_PREFIXES: tuple[str, ...] = tuple(
