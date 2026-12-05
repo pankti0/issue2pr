@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Issue2PR — Gemini Agent Pipeline</title>
+  <title>Issue2PR - Ticket Solving Agent Pipeline</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -190,8 +190,21 @@
     .callout.pr { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.35); }
     .callout.pr a { color: var(--green); font-weight: 700; }
     .callout.escalate { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fcd34d; }
+    .callout.followup { background: rgba(168, 85, 247, 0.12); border: 1px solid rgba(168, 85, 247, 0.35); color: #d8b4fe; }
+    .callout.followup a { color: #d8b4fe; font-weight: 700; }
 
     .run-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); margin-bottom: 8px; }
+    .checks-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .check-pill {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .check-pill.pass { color: var(--green); border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); }
+    .check-pill.fail { color: var(--red); border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.08); }
     details { margin-top: 8px; }
     summary { cursor: pointer; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
     pre {
@@ -247,12 +260,21 @@
 
     <div class="grid">
       <section class="panel">
-        <h2>Open GitHub Issues <button onclick="loadIssues()" style="padding:4px 10px;font-size:0.76rem;">Reload</button></h2>
+        <h2>
+          Open GitHub Issues
+          <span style="display:flex;gap:6px;">
+            <button class="primary" onclick="triggerRunAll(this)" style="padding:4px 10px;font-size:0.76rem;">Run All</button>
+            <button onclick="loadIssues()" style="padding:4px 10px;font-size:0.76rem;">Reload</button>
+          </span>
+        </h2>
         <div id="issues-list"><div class="empty">Loading issues...</div></div>
       </section>
 
       <section class="panel">
-        <h2>Pipeline Runs</h2>
+        <h2>
+          Pipeline Runs
+          <button onclick="clearAllRuns()" style="padding:4px 10px;font-size:0.76rem;">Clear Runs</button>
+        </h2>
         <div id="runs-list"><div class="empty">No runs yet. Click "Run Pipeline" on an issue to start.</div></div>
       </section>
     </div>
@@ -325,6 +347,20 @@
       }
     }
 
+    async function triggerRunAll(btn) {
+      btn.disabled = true;
+      btn.textContent = "Queuing...";
+      try {
+        await fetch("/api/run-all", { method: "POST" });
+        await loadRuns();
+      } finally {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.textContent = "Run All";
+        }, 1500);
+      }
+    }
+
     let pollTimer = null;
 
     async function loadRuns() {
@@ -358,11 +394,21 @@
           `).join("");
 
           let callout = "";
-          if (run.pr_url) {
-            callout = `<div class="callout pr">PR Opened: <a href="${escHtml(run.pr_url)}" target="_blank">PR #${run.pr_number} &rarr; View on GitHub</a></div>`;
+          if (run.pr_url && run.status === "pr_opened") {
+            callout += `<div class="callout pr">PR Opened: <a href="${escHtml(run.pr_url)}" target="_blank">PR #${run.pr_number} &rarr; View on GitHub</a></div>`;
           } else if (run.status === "escalated" || run.status === "error") {
-            callout = `<div class="callout escalate"><strong>${run.status === "escalated" ? "Escalated for Human Review" : "Error"}:</strong> ${escHtml(run.escalation_reason)}</div>`;
+            const prLink = run.pr_url ? ` (<a href="${escHtml(run.pr_url)}" target="_blank" style="color:inherit;">PR #${run.pr_number}</a>)` : "";
+            callout += `<div class="callout escalate"><strong>${run.status === "escalated" ? "Escalated for Human Review" : "Error"}:</strong> ${escHtml(run.escalation_reason)}${prLink}</div>`;
           }
+          if (run.followup_issue_url) {
+            callout += `<div class="callout followup">Auto-Filed Follow-Up Issue: <a href="${escHtml(run.followup_issue_url)}" target="_blank">#${run.followup_issue_number} &rarr; View on GitHub</a></div>`;
+          }
+
+          const checksHtml = (run.verifier_checks && run.verifier_checks.length)
+            ? `<div class="checks-strip">${run.verifier_checks.map(c =>
+                `<span class="check-pill ${c.passed ? "pass" : "fail"}" title="${escHtml(c.detail)}">${c.passed ? "✓" : "✕"} ${escHtml(c.label)}</span>`
+              ).join("")}</div>`
+            : "";
 
           return `
             <div class="run-card">
@@ -371,6 +417,7 @@
                 <span class="status-pill status-${run.status}">${run.status.replace("_", " ")}</span>
               </div>
               <div class="stages">${stagesHtml}</div>
+              ${checksHtml}
               ${callout}
               <div class="run-meta">
                 <span>Trigger: ${run.trigger}</span>
@@ -391,6 +438,12 @@
       } catch (err) {
         schedulePoll(false);
       }
+    }
+
+    async function clearAllRuns() {
+      if (!confirm("Clear all pipeline runs from the dashboard?")) return;
+      await fetch("/api/runs", { method: "DELETE" });
+      await loadRuns();
     }
 
     function schedulePoll(fast) {

@@ -11,7 +11,7 @@ from typing import Any
 from app import agents, sandbox
 from app.config import settings
 from app.github_client import GitHubClient
-from app.models import PipelineRun
+from app.models import PipelineRun, VerifierCheck
 
 
 def _now_iso() -> str:
@@ -89,6 +89,21 @@ class RunStore:
         with self._lock:
             return self._runs.get(run_id)
 
+    def delete_run(self, run_id: str) -> bool:
+        with self._lock:
+            if run_id not in self._runs:
+                return False
+            del self._runs[run_id]
+            self._order = [rid for rid in self._order if rid != run_id]
+            self._persist()
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._runs.clear()
+            self._order.clear()
+            self._persist()
+
     def metrics(self) -> dict[str, Any]:
         runs = self.list_runs()
         total = len(runs)
@@ -144,12 +159,37 @@ def _log(run: PipelineRun, message: str) -> None:
     store.save(run)
 
 
+def _create_followup_issue(
+    run: PipelineRun,
+    gh: GitHubClient,
+    title: str,
+    body: str,
+    source_stage: str,
+    dry_run: bool = False,
+) -> None:
+    if dry_run:
+        _log(run, f"[dry-run] Would file follow-up issue from {source_stage}: {title}")
+        return
+    try:
+        full_body = (
+            f"{body}\n\n---\n"
+            f"*Auto-filed by Issue2PR (`{source_stage}`) while processing #{run.issue_number}.*"
+        )
+        created = gh.create_issue(title=title, body=full_body, labels=["auto-followup"])
+        run.followup_issue_number = created["number"]
+        run.followup_issue_url = created["html_url"]
+        _log(run, f"Filed follow-up issue #{created['number']}: {created['html_url']}")
+    except Exception as exc:
+        _log(run, f"Warning: could not file follow-up issue: {exc}")
+
+
 def _escalate(
     run: PipelineRun,
     gh: GitHubClient,
     stage_name: str,
     reason: str,
     t_start: float,
+    dry_run: bool = False,
 ) -> PipelineRun:
     run.status = "escalated"
     run.escalation_reason = reason
@@ -161,24 +201,37 @@ def _escalate(
             st.status = "skipped"
     _log(run, f"ESCALATED at [{stage_name}]: {reason}")
 
-    try:
-        comment = (
-            f"### Issue2PR Escalation\n\n"
-            f"This issue was **not** automated and has been escalated for human review.\n\n"
-            f"- **Stage:** `{stage_name}`\n"
-            f"- **Reason:** {reason}\n"
-            f"- **Run ID:** `{run.run_id}`\n"
-        )
-        gh.comment_on_issue(run.issue_number, comment)
-        _log(run, f"Posted escalation comment on GitHub issue #{run.issue_number}.")
-    except Exception as exc:
-        _log(run, f"Warning: could not post escalation comment to GitHub: {exc}")
+    if not dry_run:
+        try:
+            followup_note = ""
+            if run.followup_issue_number and run.followup_issue_url:
+                followup_note = (
+                    f"- **Suggested Sub-Issue:** #{run.followup_issue_number} "
+                    f"({run.followup_issue_url})\n"
+                )
+            comment = (
+                f"### Issue2PR Escalation\n\n"
+                f"This issue was **not** automated and has been escalated for human review.\n\n"
+                f"- **Stage:** `{stage_name}`\n"
+                f"- **Reason:** {reason}\n"
+                f"{followup_note}"
+                f"- **Run ID:** `{run.run_id}`\n"
+            )
+            gh.comment_on_issue(run.issue_number, comment)
+            _log(run, f"Posted escalation comment on GitHub issue #{run.issue_number}.")
+        except Exception as exc:
+            _log(run, f"Warning: could not post escalation comment to GitHub: {exc}")
 
     store.save(run)
     return run
 
 
-def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None = None) -> PipelineRun:
+def run_pipeline(
+    issue_number: int,
+    trigger: str = "manual",
+    run_id: str | None = None,
+    dry_run: bool = False,
+) -> PipelineRun:
     """Execute the full Triage -> Implementer -> Verifier -> PR pipeline for an issue."""
     rid = run_id or uuid.uuid4().hex[:8]
     t_start = time.monotonic()
@@ -240,7 +293,16 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
             reason = triage.reason
             if triage.is_duplicate and triage.duplicate_of:
                 reason = f"Duplicate of #{triage.duplicate_of}: {reason}"
-            return _escalate(run, gh, "triage", reason, t_start)
+            if triage.suggested_sub_issue and not triage.is_duplicate:
+                _create_followup_issue(
+                    run,
+                    gh,
+                    triage.suggested_sub_issue.title,
+                    triage.suggested_sub_issue.body,
+                    "triage",
+                    dry_run=dry_run,
+                )
+            return _escalate(run, gh, "triage", reason, t_start, dry_run=dry_run)
 
         _set_stage(run, "triage", "passed", summary=triage_summary, duration_ms=dt_ms)
 
@@ -270,6 +332,7 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
         final_guardrails: sandbox.GuardrailCheckResult | None = None
         final_test_summary = ""
         final_lint_summary = ""
+        final_followup = None
 
         for attempt in range(1, max_attempts + 1):
             run.attempts = attempt
@@ -339,17 +402,42 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
                 rejection_reasons.append(f"Linter failed: {lint_summary[:300]}")
 
             # Only call LLM judge if deterministic checks passed (saves tokens & time)
+            judge_ok: bool | None = None
+            judge_detail = "Skipped (deterministic check failed)"
             if not rejection_reasons:
                 judge, tok = agents.verify_diff_with_llm(
                     issue, guard.diff_text, test_summary, lint_summary
                 )
                 run.tokens_used += tok
+                judge_ok = judge.passed
+                judge_detail = f"confidence={judge.confidence}: {judge.feedback}"
                 _log(
                     run,
                     f"[3d] LLM Judge: passed={judge.passed}, confidence={judge.confidence} ({judge.feedback})",
                 )
                 if not judge.passed:
                     rejection_reasons.append(f"LLM Judge rejected: {judge.feedback}")
+                elif judge.follow_up_issue:
+                    final_followup = judge.follow_up_issue
+
+            run.verifier_checks = [
+                VerifierCheck(label="Tests", passed=test_ok, detail=test_summary),
+                VerifierCheck(
+                    label="Ruff Lint",
+                    passed=lint_ok,
+                    detail="ruff passed" if lint_ok else lint_summary[:120],
+                ),
+                VerifierCheck(
+                    label=f"Scope ({guard.diff_lines}/{settings.MAX_DIFF_LINES}L)",
+                    passed=guard.passed,
+                    detail="; ".join(guard.reasons) if guard.reasons else ", ".join(guard.changed_files),
+                ),
+                VerifierCheck(
+                    label="LLM Judge",
+                    passed=bool(judge_ok),
+                    detail=judge_detail,
+                ),
+            ]
 
             ver_ms = int((time.monotonic() - t_ver) * 1000)
 
@@ -392,6 +480,17 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
                 "verifier",
                 f"Failed verification after {max_attempts} attempts: {feedback_history[-1]}",
                 t_start,
+                dry_run=dry_run,
+            )
+
+        if final_followup is not None:
+            _create_followup_issue(
+                run,
+                gh,
+                final_followup.title,
+                final_followup.body,
+                "verifier",
+                dry_run=dry_run,
             )
 
         # ------------------------------------------------------------------
@@ -409,6 +508,21 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
             run.attempts,
         )
         run.tokens_used += tok
+
+        if dry_run:
+            run.status = "pr_opened"
+            run.duration_sec = round(time.monotonic() - t_start, 2)
+            run.finished_at = _now_iso()
+            _set_stage(
+                run,
+                "pr",
+                "passed",
+                summary="[dry-run] Verified & ready to open PR",
+                duration_ms=int((time.monotonic() - t_pr) * 1000),
+            )
+            _log(run, f"[4] DRY-RUN COMPLETE in {run.duration_sec}s")
+            store.save(run)
+            return run
 
         sandbox.commit_and_push(
             sandbox_dir,

@@ -9,6 +9,11 @@ from pydantic import BaseModel, Field
 # ---------------------------------------------------------------------------
 
 
+class SuggestedIssue(BaseModel):
+    title: str = Field(description="Concise title for the scoped follow-up or sub-issue.")
+    body: str = Field(description="Clear description and acceptance criteria.")
+
+
 class TriageResult(BaseModel):
     classification: Literal["bug", "feature", "other"]
     scope: Literal["S", "M", "L"]
@@ -20,6 +25,10 @@ class TriageResult(BaseModel):
     expected_files: list[str] = Field(
         default_factory=list,
         description="Relative paths likely needing edits, e.g. splitbill/core.py",
+    )
+    suggested_sub_issue: Optional[SuggestedIssue] = Field(
+        default=None,
+        description="If ESCALATE due to large/compound scope, optionally propose one safe S-sized sub-issue.",
     )
 
 
@@ -41,6 +50,10 @@ class VerifierJudgeResult(BaseModel):
     feedback: str = Field(
         description="Specific actionable feedback if rejected, or brief approval note."
     )
+    follow_up_issue: Optional[SuggestedIssue] = Field(
+        default=None,
+        description="Optional out-of-scope bug or follow-up noticed during review (do not block PR for it).",
+    )
 
 
 class PRDraftResult(BaseModel):
@@ -55,6 +68,12 @@ class PRDraftResult(BaseModel):
 # ---------------------------------------------------------------------------
 # Pipeline Run & Dashboard State
 # ---------------------------------------------------------------------------
+
+
+class VerifierCheck(BaseModel):
+    label: str
+    passed: bool
+    detail: str = ""
 
 
 class StageInfo(BaseModel):
@@ -86,11 +105,14 @@ class PipelineRun(BaseModel):
     duration_sec: float = 0.0
     pr_url: Optional[str] = None
     pr_number: Optional[int] = None
+    followup_issue_url: Optional[str] = None
+    followup_issue_number: Optional[int] = None
     branch_name: Optional[str] = None
     escalation_reason: Optional[str] = None
     diff_preview: str = ""
     test_summary: str = ""
     lint_summary: str = ""
+    verifier_checks: list[VerifierCheck] = Field(default_factory=list)
     logs: list[str] = Field(default_factory=list)
     started_at: str = ""
     finished_at: Optional[str] = None

@@ -112,6 +112,26 @@ class GitHubClient:
             data = resp.json()
             return {"id": data["id"], "html_url": data["html_url"]}
 
+    def create_issue(
+        self,
+        title: str,
+        body: str,
+        labels: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Create a follow-up or decomposed sub-issue on GitHub."""
+        payload: dict[str, Any] = {"title": title, "body": body}
+        if labels:
+            payload["labels"] = labels
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.post(
+                self._url("/issues"),
+                headers=self._headers(),
+                json=payload,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            return {"number": data["number"], "html_url": data["html_url"]}
+
     @staticmethod
     def _normalize_issue(item: dict[str, Any]) -> dict[str, Any]:
         return {

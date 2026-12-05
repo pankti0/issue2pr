@@ -78,6 +78,7 @@ RULES FOR DECISION:
 3. ESCALATE if scope is L (large multi-system refactor) or risk is high.
 4. ESCALATE if it is a duplicate of another open issue.
 5. AUTOMATE only if it is a concrete, well-scoped bug fix or small feature (scope S or M, risk low/medium).
+6. If you ESCALATE because an issue is too large or bundles multiple independent changes, you may optionally populate `suggested_sub_issue` with ONE safe, concrete, S-sized sub-issue that could be automated separately. Leave `suggested_sub_issue` null for ambiguous, security/auth, or duplicate issues.
 
 Return your structured triage decision."""
     return _call_structured(prompt, TriageResult)
@@ -141,7 +142,8 @@ GIT DIFF:
 Evaluate strictly:
 1. Does the diff actually solve the issue described?
 2. Does it stay strictly within the scope of the issue (no unrelated edits, no leftover debug code, no weakened tests)?
-3. If anything is wrong or incomplete, set passed=false and give specific actionable feedback for the implementer."""
+3. If anything is wrong or incomplete, set passed=false and give specific actionable feedback for the implementer.
+4. Optionally, if the diff passes but you noticed a separate out-of-scope bug or edge case worth tracking later, populate `follow_up_issue` (otherwise leave it null)."""
     return _call_structured(
         prompt,
         VerifierJudgeResult,
