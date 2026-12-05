@@ -423,7 +423,8 @@
                 <span>Trigger: ${run.trigger}</span>
                 <span>Attempts: ${run.attempts} (Retries: ${run.retries})</span>
                 <span>Duration: ${run.duration_sec}s</span>
-                <span>Tokens: ${run.tokens_used.toLocaleString()}</span>
+                <span>Tokens: ${run.tokens_used.toLocaleString()} (~$${(run.estimated_cost_usd || 0).toFixed(5)})</span>
+                ${run.confidence ? `<span style="color:var(--green);font-weight:600;">Confidence: ${escHtml(run.confidence.toUpperCase())}</span>` : ""}
               </div>
               <details>
                 <summary>Execution Log (${run.logs.length} lines)${run.diff_preview ? " &amp; Diff Preview" : ""}</summary>

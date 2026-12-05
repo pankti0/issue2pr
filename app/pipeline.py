@@ -18,6 +18,12 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _add_tokens(run: PipelineRun, tokens: int) -> None:
+    run.tokens_used += tokens
+    # Blended estimate for Gemini Flash Lite (~$0.15 / 1M tokens)
+    run.estimated_cost_usd = round(run.tokens_used * 0.00000015, 5)
+
+
 def evaluate_test_delta(
     baseline: sandbox.TestRunResult,
     after: sandbox.TestRunResult,
@@ -280,7 +286,7 @@ def run_pipeline(
         _log(run, "[1] TRIAGE: Running Gemini triage agent...")
         t0 = time.monotonic()
         triage, tok = agents.triage_issue(issue, existing_issues)
-        run.tokens_used += tok
+        _add_tokens(run, tok)
         dt_ms = int((time.monotonic() - t0) * 1000)
 
         triage_summary = (
@@ -349,7 +355,7 @@ def run_pipeline(
             _log(run, f"[2] IMPLEMENTER (Attempt {attempt}/{max_attempts}): generating edits...")
             t_imp = time.monotonic()
             impl, tok = agents.implement_fix(issue, repo_files, feedback_history)
-            run.tokens_used += tok
+            _add_tokens(run, tok)
             imp_ms = int((time.monotonic() - t_imp) * 1000)
 
             touched = sandbox.apply_edits(sandbox_dir, impl.edits)
@@ -408,8 +414,9 @@ def run_pipeline(
                 judge, tok = agents.verify_diff_with_llm(
                     issue, guard.diff_text, test_summary, lint_summary
                 )
-                run.tokens_used += tok
+                _add_tokens(run, tok)
                 judge_ok = judge.passed
+                run.confidence = judge.confidence
                 judge_detail = f"confidence={judge.confidence}: {judge.feedback}"
                 _log(
                     run,
@@ -507,7 +514,7 @@ def run_pipeline(
             final_lint_summary,
             run.attempts,
         )
-        run.tokens_used += tok
+        _add_tokens(run, tok)
 
         if dry_run:
             run.status = "pr_opened"

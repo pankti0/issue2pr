@@ -102,6 +102,8 @@ class PipelineRun(BaseModel):
     attempts: int = 0
     retries: int = 0
     tokens_used: int = 0
+    estimated_cost_usd: float = 0.0
+    confidence: Optional[str] = None
     duration_sec: float = 0.0
     pr_url: Optional[str] = None
     pr_number: Optional[int] = None
