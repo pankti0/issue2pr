@@ -202,6 +202,24 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
         run.issue_url = issue["html_url"]
         store.save(run)
 
+        existing_pr = gh.find_open_pr_for_issue(issue_number)
+        if existing_pr:
+            run.pr_number = existing_pr["number"]
+            run.pr_url = existing_pr["html_url"]
+            run.status = "escalated"
+            run.escalation_reason = (
+                f"Open PR #{existing_pr['number']} already exists for issue #{issue_number}."
+            )
+            run.duration_sec = round(time.monotonic() - t_start, 2)
+            run.finished_at = _now_iso()
+            _set_stage(run, "triage", "skipped", summary=run.escalation_reason)
+            for st in run.stages:
+                if st.status == "pending":
+                    st.status = "skipped"
+            _log(run, f"Skipped: {run.escalation_reason}")
+            store.save(run)
+            return run
+
         # ------------------------------------------------------------------
         # [1] TRIAGE
         # ------------------------------------------------------------------
@@ -293,7 +311,10 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
             )
             t_ver = time.monotonic()
 
-            guard = sandbox.check_deterministic_guardrails(sandbox_dir)
+            guard = sandbox.check_deterministic_guardrails(
+                sandbox_dir,
+                require_test_addition=(triage.classification == "feature"),
+            )
             run.diff_preview = guard.diff_text[:4000]
             after_tests = sandbox.run_tests(sandbox_dir)
             test_ok, test_summary = evaluate_test_delta(baseline_tests, after_tests)
@@ -337,11 +358,17 @@ def run_pipeline(issue_number: int, trigger: str = "manual", run_id: str | None 
                 final_guardrails = guard
                 final_test_summary = test_summary
                 final_lint_summary = "ruff: passed" if lint_ok else lint_summary
+                summary_msg = f"Passed on attempt {attempt} ({guard.diff_lines} lines changed)"
+                if feedback_history:
+                    summary_msg = (
+                        f"Attempt 1 rejected ({feedback_history[0][:60]}...) -> "
+                        f"Passed on attempt {attempt} ({guard.diff_lines} lines)"
+                    )
                 _set_stage(
                     run,
                     "verifier",
                     "passed",
-                    summary=f"Passed on attempt {attempt} ({guard.diff_lines} lines changed)",
+                    summary=summary_msg,
                     duration_ms=ver_ms,
                 )
                 break

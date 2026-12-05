@@ -165,6 +165,7 @@ def check_deterministic_guardrails(
     repo_dir: Path,
     allowed_prefixes: tuple[str, ...] | None = None,
     max_diff_lines: int | None = None,
+    require_test_addition: bool = False,
 ) -> GuardrailCheckResult:
     """Enforce allowlist, max diff size, no test deletions, and no secrets."""
     prefixes = allowed_prefixes or settings.ALLOWED_PATH_PREFIXES
@@ -202,12 +203,20 @@ def check_deterministic_guardrails(
 
     # Check for deleted or weakened tests in tests/
     test_diff_proc = _run_cmd(["git", "diff", "-U0", "--", "tests/"], cwd=repo_dir)
+    added_test_line = False
     for line in test_diff_proc.stdout.splitlines():
         if line.startswith("-") and not line.startswith("---"):
             stripped = line[1:].strip()
             if stripped.startswith("def test_") or "assert" in stripped:
                 reasons.append(f"Existing test code removed or weakened: {stripped}")
                 break
+        elif line.startswith("+") and not line.startswith("+++"):
+            stripped = line[1:].strip()
+            if stripped.startswith("def test_") or "assert" in stripped:
+                added_test_line = True
+
+    if require_test_addition and not added_test_line:
+        reasons.append("Feature changes must add at least one unit test in tests/.")
 
     # Check added lines for secrets
     for line in diff_text.splitlines():

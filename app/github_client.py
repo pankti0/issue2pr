@@ -60,6 +60,25 @@ class GitHubClient:
             resp.raise_for_status()
             return resp.json().get("default_branch", "main")
 
+    def find_open_pr_for_issue(self, issue_number: int) -> dict[str, Any] | None:
+        """Return an existing open PR for this issue if one already exists."""
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(
+                self._url("/pulls"),
+                headers=self._headers(),
+                params={"state": "open", "per_page": 30},
+            )
+            resp.raise_for_status()
+            pulls = resp.json()
+        branch_prefix = f"fix/issue-{issue_number}-"
+        closes_tag = f"Closes #{issue_number}"
+        for pr in pulls:
+            head_ref = (pr.get("head") or {}).get("ref", "")
+            body = pr.get("body") or ""
+            if head_ref.startswith(branch_prefix) or closes_tag in body:
+                return {"number": pr["number"], "html_url": pr["html_url"]}
+        return None
+
     def create_pull_request(
         self,
         title: str,

@@ -67,6 +67,18 @@ class TestDeterministicGuardrails(unittest.TestCase):
         res = check_deterministic_guardrails(repo, allowed_prefixes=("splitbill/", "tests/"), max_diff_lines=60)
         self.assertTrue(res.passed, res.reasons)
 
+    def test_feature_requires_new_test(self):
+        repo = self._init_repo()
+        (repo / "splitbill" / "core.py").write_text("def add(a, b):\n    return int(a) + int(b)\n", encoding="utf-8")
+        res = check_deterministic_guardrails(
+            repo,
+            allowed_prefixes=("splitbill/", "tests/"),
+            max_diff_lines=60,
+            require_test_addition=True,
+        )
+        self.assertFalse(res.passed)
+        self.assertTrue(any("must add at least one unit test" in r for r in res.reasons))
+
 
 if __name__ == "__main__":
     unittest.main()
